@@ -1086,3 +1086,13 @@ section {
 @media (prefers-reduced-motion: reduce) {
   .hero-scroll-dot { animation: none; }
 }
+
+/* Hero layer rail dots take their layer colour */
+[data-rail][data-active="true"] [data-dot] {
+  background: var(--c);
+  box-shadow: 0 0 12px var(--c);
+}
+[data-rail][data-done="true"] [data-dot] {
+  background: var(--c);
+  opacity: 0.5;
+}
