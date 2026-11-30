@@ -14,6 +14,7 @@ gsap.registerPlugin(ScrollTrigger);
 
 const roles = [
   "Fullstack Developer",
+  "AI Engineer",
   "DevOps Engineer",
   "Cloud Architect",
   "API Specialist",
@@ -29,6 +30,7 @@ const categoryColors = {
   Languages: "#a855f7",
   Frameworks: "#3b82f6",
   Frontend: "#a855f7",
+  "AI & LLMs": "#e879f9",
   Databases: "#f59e0b",
   "Cloud & DevOps": "#06b6d4",
   "Architecture & Patterns": "#ec4899",
@@ -41,6 +43,7 @@ const proficiencyMap = {
   Languages: 92,
   Frameworks: 88,
   Frontend: 90,
+  "AI & LLMs": 84,
   Databases: 85,
   "Cloud & DevOps": 87,
   "Architecture & Patterns": 83,
@@ -51,11 +54,11 @@ const proficiencyMap = {
 
 const terminalCommands = {
   help: "Available: skills, radar, stats, clear, whoami, experience",
-  whoami: "Aswin Andro — Fullstack Developer & DevOps Engineer",
+  whoami: "Aswin Andro — Fullstack, AI & DevOps Engineer",
   skills: skillsData.map((d) => `  ${d.category}: ${d.skills.length} skills`).join("\n"),
   radar: "Opening skill proficiency radar...",
   stats: `Total Skills: ${skillsData.reduce((a, d) => a + d.skills.length, 0)}\nCategories: ${skillsData.length}\nYears: 6+\nProjects: 25+`,
-  experience: "6+ years across Java, React, Cloud, DevOps, and APIs",
+  experience: "6+ years across Java, React, APIs, Cloud, DevOps, and AI (LangChain, RAG, agents)",
   clear: "__CLEAR__",
 };
 
