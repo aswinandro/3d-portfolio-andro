@@ -12,6 +12,6 @@ export default defineConfig({
   },
   optimizeDeps: {
     // Pre-bundle the lazily imported hero scene deps so Vite doesn't re-optimize mid-session
-    include: ["three", "@react-three/fiber", "@react-three/drei"],
+    include: ["three", "@react-three/fiber", "@react-three/drei", "@react-three/postprocessing", "postprocessing", "three/examples/jsm/utils/SkeletonUtils.js"],
   },
 });

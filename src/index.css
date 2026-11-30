@@ -1,4 +1,4 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
@@ -69,7 +69,9 @@ body {
   background-color: var(--color-background);
   color: var(--color-foreground);
   scroll-behavior: smooth;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Geist Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "ss01", "cv11";
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -120,8 +122,8 @@ section {
 }
 
 @theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", monospace;
+  --font-sans: "Geist Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", "SF Mono", monospace;
   --color-white-50: #94a3b8;
   --color-white-100: #cbd5e1;
   --color-black-50: #1e293b;
@@ -133,6 +135,20 @@ section {
 }
 
 @layer utilities {
+  /* Display type: tight, optically balanced headlines */
+  .font-display {
+    font-family: "Geist Variable", "Inter", sans-serif;
+    font-optical-sizing: auto;
+    text-wrap: balance;
+  }
+  /* Editorial italic accent for one or two words in a headline */
+  .font-serif-accent {
+    font-family: "Instrument Serif", "Times New Roman", serif;
+    font-style: italic;
+    font-weight: 400;
+    letter-spacing: -0.015em;
+    font-size: 1.06em;
+  }
   .flex-center {
     @apply flex justify-center items-center;
   }

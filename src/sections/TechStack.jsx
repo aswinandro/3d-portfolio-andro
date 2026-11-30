@@ -5,7 +5,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 import TitleHeader from "../components/TitleHeader";
 import TechRadar from "../components/TechRadar";
-import { skillsData, techStackImgs } from "../constants";
+import { skillsData, techStackImgs, yearsOfExperience } from "../constants";
 import { TechStackSkeleton, useSkeletonLoader } from "../components/Skeleton";
 
 gsap.registerPlugin(ScrollTrigger);
@@ -57,8 +57,8 @@ const terminalCommands = {
   whoami: "Aswin Andro — Fullstack, AI & DevOps Engineer",
   skills: skillsData.map((d) => `  ${d.category}: ${d.skills.length} skills`).join("\n"),
   radar: "Opening skill proficiency radar...",
-  stats: `Total Skills: ${skillsData.reduce((a, d) => a + d.skills.length, 0)}\nCategories: ${skillsData.length}\nYears: 6+\nProjects: 25+`,
-  experience: "6+ years across Java, React, APIs, Cloud, DevOps, and AI (LangChain, RAG, agents)",
+  stats: `Total Skills: ${skillsData.reduce((a, d) => a + d.skills.length, 0)}\nCategories: ${skillsData.length}\nYears: ${yearsOfExperience}+\nProjects: 25+`,
+  experience: `${yearsOfExperience}+ years across Java, React, APIs, Cloud, DevOps, and AI (LangChain, RAG, agents)`,
   clear: "__CLEAR__",
 };
 
@@ -520,7 +520,7 @@ const StatsBar = () => {
   const stats = [
     { label: "Total Skills", value: skillsData.reduce((a, d) => a + d.skills.length, 0), suffix: "+" },
     { label: "Categories", value: skillsData.length, suffix: "" },
-    { label: "Years Exp", value: 5, suffix: "+" },
+    { label: "Years Exp", value: yearsOfExperience, suffix: "+" },
     { label: "Projects", value: 25, suffix: "+" },
   ];
 

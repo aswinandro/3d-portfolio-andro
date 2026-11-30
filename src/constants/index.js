@@ -32,8 +32,23 @@ const words = [
   { text: "Code", imgPath: "/images/code.svg" },
 ];
 
+// First job: Obo Technologies, March 2020. Experience is counted in full years from here,
+// so it ticks up automatically every March.
+const CAREER_START = new Date(2020, 2, 1);
+
+const getYearsOfExperience = (now = new Date()) => {
+  let years = now.getFullYear() - CAREER_START.getFullYear();
+  const beforeAnniversary =
+    now.getMonth() < CAREER_START.getMonth() ||
+    (now.getMonth() === CAREER_START.getMonth() && now.getDate() < CAREER_START.getDate());
+  if (beforeAnniversary) years -= 1;
+  return years;
+};
+
+const yearsOfExperience = getYearsOfExperience();
+
 const counterItems = [
-  { value: 6, suffix: "+", label: "Years of Experience" },
+  { value: yearsOfExperience, suffix: "+", label: "Years of Experience" },
   { value: 15, suffix: "+", label: "Satisfied Clients" },
   { value: 25, suffix: "+", label: "Completed Projects" },
   { value: 90, suffix: "%", label: "Client Retention Rate" },
@@ -556,6 +571,7 @@ export {
   abilities,
   logoIconsList,
   counterItems,
+  yearsOfExperience,
   expCards,
   expLogos,
   testimonials,
