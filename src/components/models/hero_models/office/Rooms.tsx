@@ -3,7 +3,7 @@ import { useFrame, useLoader, type ThreeElements } from "@react-three/fiber";
 import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
 import { ASSETS, type SurfaceKey } from "./assets";
-import { ROOM, floorY, type SceneShared } from "./layout";
+import { ROOM, roomY, type SceneShared } from "./layout";
 import { useQuality } from "./quality";
 import { RoomContext } from "./roomContext";
 import Developer from "./Developer";
@@ -179,7 +179,7 @@ const RoomFrame = ({
 
   return (
     <RoomContext.Provider value={ctx}>
-      <group ref={group} position-y={floorY(index)} visible={false} name={`room-${index}`}>
+      <group ref={group} position-y={roomY(index)} visible={false} name={`room-${index}`}>
         {children(registry)}
         {warm && quality.contactShadows && <Shadows />}
       </group>
@@ -377,3 +377,45 @@ export const DevOpsRoom = ({ index, shared, warm }: RoomProps) => {
     </RoomFrame>
   );
 };
+
+/* ───────────── 00 · Opening: the night desk ───────────── */
+
+const underglow = (() => {
+  const m = new THREE.MeshBasicMaterial({ color: "#8b5cf6", toneMapped: false });
+  m.color.multiplyScalar(3);
+  return m;
+})();
+
+export const IntroRoom = ({ index, shared, warm }: RoomProps) => {
+  const floor = useSurface("parquet", [3, 2.2], "#5b4b44");
+  const back = useMemo(() => paint("#121319", 0.92), []);
+  const left = useMemo(() => paint("#16171e", 0.92), []);
+  return (
+    <RoomFrame index={index} shared={shared} warm={warm}>
+      {(reg) => (
+        <>
+          <Shell floor={floor} back={back} left={left} accent="#8b5cf6" ceiling="#0d0e12" />
+          {/* Night city behind the desk */}
+          <CityWindow position={[0.45, 1.75, -2.49]} width={3.6} height={1.8} tint="#a5b4fc" />
+          <Prop name="desk" position={[0.4, 0, DESK_Z]} />
+          <Monitor kind="logs" registry={reg} position={[-0.42, DESK_TOP, DESK_Z + 0.02]} rotationY={0.45} seed={21} />
+          <Monitor kind="react" registry={reg} position={[0.4, DESK_TOP, DESK_Z - 0.12]} width={1.0} seed={22} />
+          <Monitor kind="dashboard" registry={reg} position={[1.22, DESK_TOP, DESK_Z + 0.02]} rotationY={-0.45} seed={23} />
+          <Keyboard position={[0.38, DESK_TOP, DESK_Z + 0.32]} />
+          {/* RGB underglow */}
+          <mesh position={[0.365, DESK_TOP + 0.002, DESK_Z + 0.32]} material={underglow}>
+            <boxGeometry args={[0.43, 0.003, 0.14]} />
+          </mesh>
+          <Mouse position={[0.8, DESK_TOP, DESK_Z + 0.32]} />
+          <Mug position={[-0.2, DESK_TOP, DESK_Z + 0.3]} />
+          <Prop name="deskLamp" position={[1.3, DESK_TOP, DESK_Z - 0.1]} rotation={[0, -0.7, 0]} />
+          <Prop name="plant" position={[-0.55, DESK_TOP, DESK_Z - 0.25]} scale={1.3} />
+          <Prop name="notepads" position={[1.05, DESK_TOP, DESK_Z + 0.32]} scale={0.3} rotation={[0, 0.3, 0]} />
+          <OfficeChair position={[0.38, 0, -1.1]} rotationY={Math.PI} />
+          <Developer pose="typing" position={[0.38, 0, -1.15]} rotationY={Math.PI} seed={6} lookYaw={0.05} />
+        </>
+      )}
+    </RoomFrame>
+  );
+};
+

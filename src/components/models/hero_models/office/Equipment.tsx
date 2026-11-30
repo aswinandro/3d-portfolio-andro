@@ -458,34 +458,45 @@ export const Whiteboard = ({ position, rotationY = 0 }: { position: Vec3; rotati
 
 export const CityWindow = ({ position, rotationY = 0, width = 2.2, height = 1.6, tint = "#a78bfa" }: { position: Vec3; rotationY?: number; width?: number; height?: number; tint?: string }) => {
   const tex = useMemo(() => {
+    // Layered skyline: far towers are dimmer/softer, near towers sharper — reads as depth
+    const W2 = 2048;
+    const H2 = 1024;
     const c = document.createElement("canvas");
-    c.width = 1024;
-    c.height = 640;
+    c.width = W2;
+    c.height = H2;
     const g = c.getContext("2d")!;
-    const sky = g.createLinearGradient(0, 0, 0, 640);
-    sky.addColorStop(0, "#05060c");
-    sky.addColorStop(0.65, "#141028");
-    sky.addColorStop(1, "#2a1846");
+    const sky = g.createLinearGradient(0, 0, 0, H2);
+    sky.addColorStop(0, "#04050b");
+    sky.addColorStop(0.6, "#120f26");
+    sky.addColorStop(1, "#2a1a4a");
     g.fillStyle = sky;
-    g.fillRect(0, 0, 1024, 640);
-    let x = 0;
-    while (x < 1024) {
-      const w = 40 + Math.random() * 90;
-      const h = 160 + Math.random() * 360;
-      g.fillStyle = `rgb(${10 + Math.random() * 10},${10 + Math.random() * 10},${20 + Math.random() * 16})`;
-      g.fillRect(x, 640 - h, w, h);
-      for (let wy = 640 - h + 10; wy < 630; wy += 14)
-        for (let wx = x + 6; wx < x + w - 6; wx += 10)
-          if (Math.random() < 0.28) {
-            g.fillStyle = Math.random() < 0.8 ? "#ffd89a" : "#9ad1ff";
-            g.globalAlpha = 0.4 + Math.random() * 0.6;
-            g.fillRect(wx, wy, 4, 6);
-            g.globalAlpha = 1;
-          }
-      x += w + 4;
-    }
+    g.fillRect(0, 0, W2, H2);
+    const layer = (minH: number, maxH: number, shade: number, win: number, blur: number, alpha: number) => {
+      g.filter = blur ? `blur(${blur}px)` : "none";
+      let x = -20;
+      while (x < W2) {
+        const w = 60 + Math.random() * 140;
+        const h = minH + Math.random() * (maxH - minH);
+        g.globalAlpha = 1;
+        g.fillStyle = `rgb(${shade},${shade},${shade + 12})`;
+        g.fillRect(x, H2 - h, w, h);
+        for (let wy = H2 - h + 12; wy < H2 - 8; wy += win * 2.6)
+          for (let wx = x + 6; wx < x + w - 6; wx += win * 2.2)
+            if (Math.random() < 0.24) {
+              g.fillStyle = Math.random() < 0.78 ? "#ffd89a" : "#9ad1ff";
+              g.globalAlpha = alpha * (0.35 + Math.random() * 0.65);
+              g.fillRect(wx, wy, win, win * 1.4);
+            }
+        x += w + 3;
+      }
+      g.globalAlpha = 1;
+      g.filter = "none";
+    };
+    layer(380, 820, 13, 3, 2.2, 0.55); // far
+    layer(240, 620, 9, 4, 1, 0.85); // near
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
     return t;
   }, []);
   const mat = useMemo(() => {

@@ -4,8 +4,8 @@ import { Environment, Lightformer, PerformanceMonitor, useProgress } from "@reac
 import { Bloom, EffectComposer, N8AO, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import * as THREE from "three";
-import { AiRoom, ApiRoom, DataRoom, DevOpsRoom, FrontendRoom } from "./office/Rooms";
-import { ROOM, ROOM_LIGHTS, ROOM_SHOTS, floorY, type SceneShared } from "./office/layout";
+import { AiRoom, ApiRoom, DataRoom, DevOpsRoom, FrontendRoom, IntroRoom } from "./office/Rooms";
+import { INTRO, INTRO_SHOT, INTRO_Y, ROOM, ROOM_LIGHTS, ROOM_SHOTS, floorY, roomY, type SceneShared } from "./office/layout";
 import { QUALITY, QualityContext, STEP_DOWN, type Quality } from "./office/quality";
 
 /* ──────────────────────────────────────────────────────────────
@@ -21,7 +21,11 @@ import { QUALITY, QualityContext, STEP_DOWN, type Quality } from "./office/quali
 
 export type OfficeState = { chapter: number };
 
-const ROOMS = [FrontendRoom, ApiRoom, AiRoom, DataRoom, DevOpsRoom];
+// Index 0–4 = building floors, 5 = opening night-desk set
+const ROOMS = [FrontendRoom, ApiRoom, AiRoom, DataRoom, DevOpsRoom, IntroRoom];
+const FLOOR_COUNT = 5;
+/** Mount the opening set first so the first frame is ready soonest. */
+const MOUNT_ORDER = [INTRO, 0, 1, 2, 3, 4];
 
 type V3 = [number, number, number];
 type Shot = { pos: THREE.Vector3; target: THREE.Vector3; mobileTarget: THREE.Vector3; ox: number; oyMobile: number; mobilePull: number };
@@ -47,8 +51,10 @@ const buildShots = (): Shot[] => {
       r.mobileTarget && [r.mobileTarget[0], r.mobileTarget[1] + floorY(i), r.mobileTarget[2]]
     )
   );
+  const I = INTRO_SHOT;
+  const iy = (v: V3): V3 => [v[0], v[1] + INTRO_Y, v[2]];
   return [
-    s([14, MID_Y + 4.5, 36], [0.3, MID_Y + 0.5, 0], -0.17, -0.3, 1.75),
+    s(iy(I.pos), iy(I.target), -0.19, 0.14, 1.5, I.mobileTarget && iy(I.mobileTarget)),
     ...rooms,
     s([-16, MID_Y + 5.5, 35], [0.4, MID_Y + 0.3, 0], -0.17, -0.06, 1.8),
   ];
@@ -100,11 +106,16 @@ const Rig = ({
     const b = shots[k + 1];
 
     // Overview shows every floor; otherwise only the floors around the camera are drawn
-    const overview = clamp01(Math.max(1 - cc, cc - (shots.length - 2)));
-    for (let i = 0; i < ROOMS.length; i++) {
+    // Building-wide overview is the outro only; the opening is the night-desk close-up
+    const overview = clamp01(cc - (shots.length - 2));
+    shared.current.overview = overview;
+    shared.current.chapter = cc;
+    for (let i = 0; i < FLOOR_COUNT; i++) {
       shared.current.visible[i] = Math.max(overview, Math.abs(cc - (i + 1)) < 1.02 ? 1 : 0);
       shared.current.focus[i] = 1 - Math.min(Math.abs(cc - (i + 1)), 1);
     }
+    shared.current.visible[INTRO] = cc < 1.02 ? 1 : 0;
+    shared.current.focus[INTRO] = 1 - Math.min(cc, 1);
 
     const pull = (p: Shot) => (isMobile ? p.mobilePull : 1);
     const tA = isMobile ? a.mobileTarget : a.target;
@@ -115,7 +126,8 @@ const Rig = ({
     target.lerpVectors(tA, tB, f);
 
     // Arc out between rooms so the camera never cuts through a slab
-    const between = k >= 1 && k <= shots.length - 3 ? 1 : 0.35;
+    // (also from the opening set down to floor 01, around the roof)
+    const between = k <= shots.length - 3 ? (k === 0 ? 1.4 : 1) : 0.35;
     pos.z += Math.sin(f * Math.PI) * 4.2 * between;
     pos.x += Math.sin(f * Math.PI) * 1.2 * between;
 
@@ -128,6 +140,13 @@ const Rig = ({
     pos.x += p.sx * (0.25 + overview * 1.2) + Math.sin(now * 0.31) * 0.05 * drift;
     pos.y += -p.sy * (0.15 + overview * 0.6) + Math.sin(now * 0.43) * 0.03 * drift;
 
+    // Slow cinematic push-in on the opening shot
+    const intro = 1 - Math.min(cc, 1);
+    if (intro > 0 && !reducedMotion) {
+      const push = (0.5 + 0.5 * Math.sin(now * 0.12 - Math.PI / 2)) * 0.18 * intro;
+      pos.lerp(target, push);
+    }
+
     camera.position.copy(pos);
     camera.lookAt(target);
 
@@ -137,6 +156,53 @@ const Rig = ({
   });
 
   return null;
+};
+
+/* ───────────── Building exterior (always visible) ───────────── */
+
+const columnMat = new THREE.MeshStandardMaterial({ color: "#202228", roughness: 0.45, metalness: 0.7 });
+const plinthMat = new THREE.MeshStandardMaterial({ color: "#121317", roughness: 0.8 });
+
+/** Slender corner columns + plinth so the cut-away reads as a real building. */
+const Facade = () => {
+  const top = floorY(0) + ROOM.h + ROOM.slab;
+  const bottom = floorY(FLOOR_COUNT - 1) - ROOM.slab;
+  const h = top - bottom;
+  const x = ROOM.w / 2 + 0.15;
+  const z = ROOM.d / 2 + 0.15;
+  return (
+    <group>
+      {/* No front-right column: at the opening angle it would split the rooms */}
+      {[
+        [-x, z],
+        [x, -z],
+      ].map(([cx, cz]) => (
+        <mesh key={`${cx}${cz}`} position={[cx, bottom + h / 2, cz]} material={columnMat}>
+          <boxGeometry args={[0.22, h, 0.22]} />
+        </mesh>
+      ))}
+      <mesh position={[0, bottom - 0.45, 0]} material={plinthMat}>
+        <boxGeometry args={[ROOM.w + 1.2, 0.9, ROOM.d + 1.2]} />
+      </mesh>
+    </group>
+  );
+};
+
+/** Brighter fill in the building overview so lower floors don't sink into the dark. */
+const OverviewLights = ({ shared }: { shared: MutableRefObject<SceneShared> }) => {
+  const hemi = useRef<THREE.HemisphereLight>(null);
+  const amb = useRef<THREE.AmbientLight>(null);
+  useFrame(() => {
+    const o = shared.current.overview;
+    if (hemi.current) hemi.current.intensity = 0.35 + o * 0.55;
+    if (amb.current) amb.current.intensity = 0.12 + o * 0.18;
+  });
+  return (
+    <>
+      <hemisphereLight ref={hemi} args={["#c7cdfc", "#1a1410", 0.35]} />
+      <ambientLight ref={amb} intensity={0.12} />
+    </>
+  );
 };
 
 /* ───────────── Progressive warm-up ───────────── */
@@ -206,7 +272,7 @@ const ProgressReporter = ({ onProgress, warmed }: { onProgress?: (p: number) => 
   useEffect(() => {
     const id = setInterval(() => {
       const dl = useProgress.getState().progress;
-      onProgress?.(Math.min(100, dl * 0.8 + (warmed / ROOMS.length) * 20));
+      onProgress?.(Math.min(100, dl * 0.85 + (warmed > 0 ? 15 : 0)));
     }, 150);
     return () => clearInterval(id);
   }, [onProgress, warmed]);
@@ -214,7 +280,9 @@ const ProgressReporter = ({ onProgress, warmed }: { onProgress?: (p: number) => 
 };
 
 const Effects = ({ quality }: { quality: Quality }) => {
-  if (!quality.postprocessing) return null;
+  const gl = useThree((s) => s.gl);
+  // Never build passes on a lost context (getContextAttributes() returns null)
+  if (!quality.postprocessing || gl.getContext().isContextLost()) return null;
   if (quality.ao) {
     return (
       <EffectComposer multisampling={quality.multisampling} enableNormalPass={false}>
@@ -251,10 +319,12 @@ type Props = {
   initialTier: Quality["tier"];
   onReady?: () => void;
   onProgress?: (p: number) => void;
+  /** Called if the GPU drops the WebGL context; the host falls back to the poster. */
+  onFail?: () => void;
 };
 
-const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onReady, onProgress }: Props) => {
-  const shared = useRef<SceneShared>({ visible: ROOMS.map(() => 1), focus: ROOMS.map(() => 0) });
+const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onReady, onProgress, onFail }: Props) => {
+  const shared = useRef<SceneShared>({ visible: ROOMS.map(() => 1), focus: ROOMS.map(() => 0), overview: 1, chapter: 0 });
   const [tier, setTier] = useState<Quality["tier"]>(initialTier);
   const quality = QUALITY[tier];
   const [mounted, setMounted] = useState(1); // rooms mounted so far (one at a time)
@@ -263,16 +333,17 @@ const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onRe
 
   const onWarm = useCallback((i: number) => {
     setWarm((w) => (w[i] ? w : w.map((v, j) => (j === i ? true : v))));
-    setMounted((m) => Math.max(m, Math.min(ROOMS.length, i + 2)));
+    setMounted((m) => Math.max(m, Math.min(ROOMS.length, MOUNT_ORDER.indexOf(i) + 2)));
   }, []);
 
   const warmedCount = warm.filter(Boolean).length;
   useEffect(() => {
-    if (warmedCount === ROOMS.length && !readySent.current) {
+    // The opening shot only needs the night-desk set; floors keep loading behind it
+    if (warm[INTRO] && !readySent.current) {
       readySent.current = true;
       onReady?.();
     }
-  }, [warmedCount, onReady]);
+  }, [warm, onReady]);
 
   // Step quality down if the device can't hold a smooth frame rate
   const decline = useCallback(() => {
@@ -287,6 +358,14 @@ const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onRe
       camera={{ position: [14, MID_Y + 4.5, 36], fov: 34, near: 0.1, far: 200 }}
       gl={{ antialias: false, alpha: false, powerPreference: "high-performance", stencil: false }}
       onCreated={({ gl, scene }) => {
+        gl.domElement.addEventListener(
+          "webglcontextlost",
+          (e) => {
+            e.preventDefault();
+            onFail?.();
+          },
+          { once: true }
+        );
         // Synchronous shader-error checks stall the CPU on the GPU driver; dev only
         gl.debug.checkShaderErrors = import.meta.env.DEV;
         gl.setClearColor("#07070b");
@@ -297,9 +376,9 @@ const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onRe
       <QualityContext.Provider value={quality}>
         <PerformanceMonitor onDecline={decline} flipflops={3} />
         <RendererToneMapping quality={quality} />
-        <fog attach="fog" args={["#07070b", isMobile ? 60 : 34, isMobile ? 150 : 80]} />
-        <hemisphereLight args={["#c7cdfc", "#1a1410", 0.35]} />
-        <ambientLight intensity={0.12} />
+        <fog attach="fog" args={["#07070b", isMobile ? 70 : 48, isMobile ? 160 : 115]} />
+        <OverviewLights shared={shared} />
+        <Facade />
 
         <Suspense fallback={null}>
           <Environment resolution={quality.tier === "low" ? 64 : 256} frames={1}>
@@ -309,19 +388,22 @@ const OfficeScene = ({ state, active, isMobile, reducedMotion, initialTier, onRe
           </Environment>
         </Suspense>
 
-        {ROOMS.slice(0, mounted).map((Room, i) => (
-          <Suspense key={i} fallback={null}>
-            <Room index={i} shared={shared} warm={warm[i]} />
-            <RoomLoaded index={i} onWarm={onWarm} />
-          </Suspense>
-        ))}
+        {MOUNT_ORDER.slice(0, mounted).map((i) => {
+          const Room = ROOMS[i];
+          return (
+            <Suspense key={i} fallback={null}>
+              <Room index={i} shared={shared} warm={warm[i]} />
+              <RoomLoaded index={i} onWarm={onWarm} />
+            </Suspense>
+          );
+        })}
 
         {/* All room lights exist from the first frame (constant light count = no recompiles) */}
         {ROOM_LIGHTS.map((lights, r) =>
           lights.map((l, i) => (
             <pointLight
               key={`${r}-${i}`}
-              position={[l.position[0], l.position[1] + floorY(r), l.position[2]]}
+              position={[l.position[0], l.position[1] + roomY(r), l.position[2]]}
               color={l.color}
               intensity={warm[r] ? l.intensity : 0}
               distance={l.distance}
