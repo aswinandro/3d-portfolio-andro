@@ -665,16 +665,23 @@ export class ScreenPainter {
   private kind: ScreenKind;
   private seed: number;
 
-  constructor(kind: ScreenKind, seed = 0) {
+  constructor(kind: ScreenKind, seed = 0, scale = 1) {
     const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    this.ctx = canvas.getContext("2d")!;
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    this.ctx = canvas.getContext("2d", { alpha: false })!;
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0); // painters always draw at 1024×640
     this.kind = kind;
     this.seed = seed;
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 8;
+    this.texture.anisotropy = 4;
+    // Upload as-is (no CPU-side flip) and flip with the UV transform instead
+    this.texture.flipY = false;
+    this.texture.repeat.set(1, -1);
+    this.texture.offset.set(0, 1);
+    this.texture.generateMipmaps = false;
+    this.texture.minFilter = THREE.LinearFilter;
     this.paint(seed);
   }
 

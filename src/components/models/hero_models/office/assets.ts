@@ -1,13 +1,13 @@
 // All 3D assets for the hero office scene.
-// Character: "mpfb" avatar from met4citizen/TalkingHead (MakeHuman/MPFB) — CC0.
+// Character: "player_base" from sthak34-sudo/UIC-campus-game, made with MPFB2/MakeHuman — CC0.
 // Props + textures: Poly Haven (polyhaven.com) — CC0.
-// Files were compressed (Meshopt + WebP) before being added to /public.
+// Files were compressed (Meshopt + WebP/KTX2) before being added to /public.
 
 const P = "/models/hero/props";
 const T = "/textures/hero";
 
 export const ASSETS = {
-  developer: "/models/hero/developer.glb",
+  developer: "/models/hero/developer-m.glb",
   props: {
     desk: `${P}/metal_office_desk.glb`,
     plant: `${P}/potted_plant_04.glb`,

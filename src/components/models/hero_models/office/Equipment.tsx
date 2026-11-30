@@ -2,8 +2,11 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ASSETS, type PropKey } from "./assets";
 import { ScreenPainter, type ScreenKind } from "./screens";
+import { useQuality } from "./quality";
 
 type Vec3 = [number, number, number];
 
@@ -22,6 +25,7 @@ const M = {
   coffee: new THREE.MeshStandardMaterial({ color: "#3b2414", roughness: 0.15 }),
   rack: new THREE.MeshStandardMaterial({ color: "#14161a", roughness: 0.55, metalness: 0.7 }),
   rackFace: new THREE.MeshStandardMaterial({ color: "#2b2f37", roughness: 0.4, metalness: 0.75 }),
+  vent: new THREE.MeshStandardMaterial({ color: "#090a0c", roughness: 0.9 }),
   board: new THREE.MeshStandardMaterial({ color: "#f5f5f2", roughness: 0.18, metalness: 0.0 }),
   glass: new THREE.MeshPhysicalMaterial({ color: "#0a0a0f", roughness: 0.05, metalness: 0.2, transmission: 0, opacity: 0.55, transparent: true }),
 };
@@ -62,7 +66,8 @@ Object.values(ASSETS.props).forEach((p) => useGLTF.preload(p));
 export type ScreenRegistry = { current: ScreenPainter[] };
 
 const useScreen = (kind: ScreenKind, registry: ScreenRegistry, seed: number) => {
-  const painter = useMemo(() => new ScreenPainter(kind, seed), [kind, seed]);
+  const { screenScale } = useQuality();
+  const painter = useMemo(() => new ScreenPainter(kind, seed, screenScale), [kind, seed, screenScale]);
   useEffect(() => {
     registry.current.push(painter);
     return () => {
@@ -87,7 +92,7 @@ export const Monitor = ({
   width = 0.64,
   seed = 0,
   glowColor = "#8ab4ff",
-  light = true,
+  light = false,
 }: {
   kind: ScreenKind;
   registry: ScreenRegistry;
@@ -99,8 +104,9 @@ export const Monitor = ({
   light?: boolean;
 }) => {
   const tex = useScreen(kind, registry, seed);
+  const { screenGlow } = useQuality();
   const h = width * 0.625;
-  const mat = useMemo(() => screenMaterial(tex), [tex]);
+  const mat = useMemo(() => screenMaterial(tex, screenGlow), [tex, screenGlow]);
   return (
     <group position={position} rotation-y={rotationY}>
       {/* Stand */}
@@ -130,7 +136,6 @@ export const WallScreen = ({
   rotationY = 0,
   width = 1.8,
   seed = 0,
-  glowColor = "#7dd3fc",
 }: {
   kind: ScreenKind;
   registry: ScreenRegistry;
@@ -141,15 +146,15 @@ export const WallScreen = ({
   glowColor?: string;
 }) => {
   const tex = useScreen(kind, registry, seed);
+  const { screenGlow } = useQuality();
   const h = width * 0.625;
-  const mat = useMemo(() => screenMaterial(tex, 1.2), [tex]);
+  const mat = useMemo(() => screenMaterial(tex, Math.min(1.2, screenGlow)), [tex, screenGlow]);
   return (
     <group position={position} rotation-y={rotationY}>
       <RoundedBox args={[width + 0.04, h + 0.04, 0.05]} radius={0.01} smoothness={2} material={M.bezel} />
       <mesh position={[0, 0, 0.026]} material={mat}>
         <planeGeometry args={[width, h]} />
       </mesh>
-      <pointLight position={[0, 0, 0.9]} color={glowColor} intensity={2.2} distance={4} decay={2} />
     </group>
   );
 };
@@ -221,7 +226,8 @@ export const Mug = ({ position }: { position: Vec3 }) => (
 
 export const Laptop = ({ position, rotationY = 0, kind, registry, seed = 0 }: { position: Vec3; rotationY?: number; kind: ScreenKind; registry: ScreenRegistry; seed?: number }) => {
   const tex = useScreen(kind, registry, seed);
-  const mat = useMemo(() => screenMaterial(tex, 1.2), [tex]);
+  const { screenGlow } = useQuality();
+  const mat = useMemo(() => screenMaterial(tex, Math.min(1.2, screenGlow)), [tex, screenGlow]);
   return (
     <group position={position} rotation-y={rotationY}>
       <RoundedBox args={[0.32, 0.012, 0.22]} radius={0.004} smoothness={2} position={[0, 0.006, 0]} material={M.alu} castShadow />
@@ -236,44 +242,44 @@ export const Laptop = ({ position, rotationY = 0, kind, registry, seed = 0 }: { 
 };
 
 /* ───────────── Office chair ───────────── */
+// Built once and merged per material: 4 draw calls per chair instead of ~20.
+
+const chairGeometries = (() => {
+  const parts: Record<"plastic" | "alu" | "fabric" | "mesh", THREE.BufferGeometry[]> = { plastic: [], alu: [], fabric: [], mesh: [] };
+  const m = new THREE.Matrix4();
+  const add = (key: keyof typeof parts, geo: THREE.BufferGeometry, ...mats: THREE.Matrix4[]) => {
+    m.identity();
+    mats.forEach((x) => m.multiply(x));
+    parts[key].push(geo.applyMatrix4(m));
+  };
+  const T = (x: number, y: number, z: number) => new THREE.Matrix4().makeTranslation(x, y, z);
+  const Rx = (a: number) => new THREE.Matrix4().makeRotationX(a);
+  const Ry = (a: number) => new THREE.Matrix4().makeRotationY(a);
+
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    add("plastic", new THREE.BoxGeometry(0.05, 0.03, 0.34), Ry(a), T(0, 0.075, 0.17), Rx(0.08));
+    add("plastic", new THREE.SphereGeometry(0.028, 12, 10), Ry(a), T(0, 0.03, 0.33));
+  }
+  add("alu", new THREE.CylinderGeometry(0.025, 0.03, 0.34, 16), T(0, 0.25, 0));
+  add("fabric", new RoundedBoxGeometry(0.5, 0.08, 0.48, 3, 0.035), T(0, 0.45, 0.02));
+  add("plastic", new THREE.BoxGeometry(0.06, 0.16, 0.03), T(0, 0.5, -0.22), Rx(-0.12), T(0, 0.06, 0));
+  add("mesh", new RoundedBoxGeometry(0.46, 0.58, 0.05, 3, 0.04), T(0, 0.5, -0.22), Rx(-0.12), T(0, 0.4, 0));
+  for (const sgn of [-1, 1]) {
+    add("plastic", new THREE.BoxGeometry(0.03, 0.16, 0.03), T(sgn * 0.27, 0, 0.02), T(0, 0.55, -0.02));
+    add("plastic", new RoundedBoxGeometry(0.06, 0.025, 0.24, 2, 0.01), T(sgn * 0.27, 0, 0.02), T(0, 0.64, 0.02));
+  }
+  return Object.fromEntries(
+    Object.entries(parts).map(([k, list]) => [k, mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g)))])
+  ) as Record<keyof typeof parts, THREE.BufferGeometry>;
+})();
 
 export const OfficeChair = ({ position, rotationY = 0 }: { position: Vec3; rotationY?: number }) => (
   <group position={position} rotation-y={rotationY}>
-    {/* Star base */}
-    {Array.from({ length: 5 }, (_, i) => {
-      const a = (i / 5) * Math.PI * 2;
-      return (
-        <group key={i} rotation-y={a}>
-          <mesh position={[0, 0.075, 0.17]} rotation-x={0.08} material={M.plastic} castShadow>
-            <boxGeometry args={[0.05, 0.03, 0.34]} />
-          </mesh>
-          <mesh position={[0, 0.03, 0.33]} material={M.plastic}>
-            <sphereGeometry args={[0.028, 12, 10]} />
-          </mesh>
-        </group>
-      );
-    })}
-    <mesh position={[0, 0.25, 0]} material={M.alu} castShadow>
-      <cylinderGeometry args={[0.025, 0.03, 0.34, 16]} />
-    </mesh>
-    {/* Seat */}
-    <RoundedBox args={[0.5, 0.08, 0.48]} radius={0.035} smoothness={3} position={[0, 0.45, 0.02]} material={M.fabric} castShadow receiveShadow />
-    {/* Back */}
-    <group position={[0, 0.5, -0.22]} rotation-x={-0.12}>
-      <mesh position={[0, 0.06, 0]} material={M.plastic}>
-        <boxGeometry args={[0.06, 0.16, 0.03]} />
-      </mesh>
-      <RoundedBox args={[0.46, 0.58, 0.05]} radius={0.04} smoothness={3} position={[0, 0.4, 0]} material={M.mesh} castShadow />
-    </group>
-    {/* Armrests */}
-    {[-1, 1].map((s) => (
-      <group key={s} position={[s * 0.27, 0, 0.02]}>
-        <mesh position={[0, 0.55, -0.02]} material={M.plastic}>
-          <boxGeometry args={[0.03, 0.16, 0.03]} />
-        </mesh>
-        <RoundedBox args={[0.06, 0.025, 0.24]} radius={0.01} smoothness={2} position={[0, 0.64, 0.02]} material={M.plastic} castShadow />
-      </group>
-    ))}
+    <mesh geometry={chairGeometries.plastic} material={M.plastic} castShadow />
+    <mesh geometry={chairGeometries.alu} material={M.alu} castShadow />
+    <mesh geometry={chairGeometries.fabric} material={M.fabric} castShadow receiveShadow />
+    <mesh geometry={chairGeometries.mesh} material={M.mesh} castShadow />
   </group>
 );
 
@@ -291,8 +297,18 @@ export const ServerRack = ({ position, rotationY = 0, seed = 0, units = 14 }: { 
   }, []);
   const tmpC = useMemo(() => new THREE.Color(), []);
 
+  const faces = useRef<THREE.InstancedMesh>(null);
+  const vents = useRef<THREE.InstancedMesh>(null);
+
   useEffect(() => {
     const m = new THREE.Matrix4();
+    for (let u = 0; u < units; u++) {
+      const y = 0.14 + u * 0.125;
+      faces.current!.setMatrixAt(u, m.makeScale(0.56, 0.1, 0.02).setPosition(0, y, 0.5));
+      vents.current!.setMatrixAt(u, m.makeScale(0.26, 0.05, 0.002).setPosition(0.12, y, 0.511));
+    }
+    faces.current!.instanceMatrix.needsUpdate = true;
+    vents.current!.instanceMatrix.needsUpdate = true;
     for (let u = 0; u < units; u++) {
       for (let i = 0; i < 6; i++) {
         m.makeScale(0.011, 0.011, 0.004).setPosition(-0.2 + i * 0.022, 0.14 + u * 0.125, 0.512);
@@ -321,18 +337,9 @@ export const ServerRack = ({ position, rotationY = 0, seed = 0, units = 14 }: { 
       <mesh position={[0, 1.0, 0]} material={M.rack} castShadow receiveShadow>
         <boxGeometry args={[0.62, 2.0, 1.0]} />
       </mesh>
-      {Array.from({ length: units }, (_, u) => (
-        <group key={u} position={[0, 0.14 + u * 0.125, 0.5]}>
-          <mesh material={M.rackFace}>
-            <boxGeometry args={[0.56, 0.1, 0.02]} />
-          </mesh>
-          {/* vent slots */}
-          <mesh position={[0.12, 0, 0.011]}>
-            <planeGeometry args={[0.26, 0.05]} />
-            <meshStandardMaterial color="#090a0c" roughness={0.9} />
-          </mesh>
-        </group>
-      ))}
+      {/* 1U server faces + vent slots, instanced (2 draw calls per rack) */}
+      <instancedMesh ref={faces} args={[keyGeo, M.rackFace, units]} />
+      <instancedMesh ref={vents} args={[keyGeo, M.vent, units]} />
       <instancedMesh ref={leds} args={[keyGeo, undefined, count]}>
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
@@ -374,7 +381,6 @@ export const GpuTower = ({ position, rotationY = 0, color = "#e879f9" }: { posit
           </group>
         ))}
       </group>
-      <pointLight position={[0, 0.3, 0.4]} color={color} intensity={1.2} distance={1.8} />
     </group>
   );
 };

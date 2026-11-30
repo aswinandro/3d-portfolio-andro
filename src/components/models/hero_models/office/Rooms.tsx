@@ -1,9 +1,11 @@
 import { useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
-import { useFrame } from "@react-three/fiber";
-import { ContactShadows, useTexture } from "@react-three/drei";
+import { useFrame, useLoader, type ThreeElements } from "@react-three/fiber";
+import { ContactShadows } from "@react-three/drei";
 import * as THREE from "three";
 import { ASSETS, type SurfaceKey } from "./assets";
 import { ROOM, floorY, type SceneShared } from "./layout";
+import { useQuality } from "./quality";
+import { RoomContext } from "./roomContext";
 import Developer from "./Developer";
 import {
   CityWindow,
@@ -23,37 +25,80 @@ import {
 
 /* ───────────── Surfaces ───────────── */
 
-const useSurface = (key: SurfaceKey, repeat: [number, number], tint?: string) => {
-  const base = ASSETS.textures[key];
-  const [map, normalMap, roughnessMap] = useTexture([`${base}_diff.webp`, `${base}_nor.webp`, `${base}_rough.webp`]);
-  return useMemo(() => {
-    const clones = [map, normalMap, roughnessMap].map((t) => {
-      const c = t.clone();
-      c.wrapS = c.wrapT = THREE.RepeatWrapping;
-      c.repeat.set(...repeat);
-      c.anisotropy = 8;
-      c.needsUpdate = true;
-      return c;
-    });
-    clones[0].colorSpace = THREE.SRGBColorSpace;
-    return new THREE.MeshStandardMaterial({
-      map: clones[0],
-      normalMap: clones[1],
-      roughnessMap: clones[2],
-      color: tint ?? "#ffffff",
-      normalScale: new THREE.Vector2(0.8, 0.8),
-    });
-  }, [map, normalMap, roughnessMap, repeat, tint]);
+/* Textures decode off the main thread (ImageBitmap) where supported, and each
+   image becomes ONE shared GPU texture — tiling is done in the mesh UVs, so
+   rooms that reuse a surface never re-upload it. */
+const UA = typeof navigator !== "undefined" ? navigator.userAgent : "";
+const isSafari = /^((?!chrome|android).)*safari/i.test(UA);
+const ffMatch = UA.match(/Firefox\/(\d+)/);
+const canBitmap = typeof createImageBitmap !== "undefined" && !isSafari && !(ffMatch && Number(ffMatch[1]) < 98);
+const ImageLoader = (canBitmap ? THREE.ImageBitmapLoader : THREE.TextureLoader) as unknown as typeof THREE.TextureLoader;
+
+const textureCache = new Map<string, THREE.Texture>();
+const toTexture = (url: string, src: THREE.Texture | ImageBitmap, srgb: boolean) => {
+  let tex = textureCache.get(url);
+  if (!tex) {
+    tex = src instanceof THREE.Texture ? src : new THREE.Texture(src);
+    if (!(src instanceof THREE.Texture)) tex.flipY = false; // already flipped while decoding
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    textureCache.set(url, tex);
+  }
+  return tex;
 };
 
-const paint = (color: string, roughness = 0.88) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
+type Surface = { material: THREE.Material; repeat: [number, number] };
 
-const slabMat = paint("#1a1b1f", 0.8);
+const materialCache = new Map<string, THREE.MeshStandardMaterial>();
+
+const useSurface = (key: SurfaceKey, repeat: [number, number], tint?: string): Surface => {
+  const base = ASSETS.textures[key];
+  const urls = [`${base}_diff.webp`, `${base}_nor.webp`, `${base}_rough.webp`];
+  const loaded = useLoader(ImageLoader, urls, (loader) => {
+    if (canBitmap) (loader as unknown as THREE.ImageBitmapLoader).setOptions({ imageOrientation: "flipY" });
+  }) as unknown as (THREE.Texture | ImageBitmap)[];
+  return useMemo(() => {
+    const id = `${key}|${tint ?? ""}`;
+    let material = materialCache.get(id);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({
+        map: toTexture(urls[0], loaded[0], true),
+        normalMap: toTexture(urls[1], loaded[1], false),
+        roughnessMap: toTexture(urls[2], loaded[2], false),
+        color: tint ?? "#ffffff",
+        normalScale: new THREE.Vector2(0.8, 0.8),
+      });
+      materialCache.set(id, material);
+    }
+    return { material, repeat };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, tint, loaded, repeat[0], repeat[1]]);
+};
+
+const paint = (color: string, roughness = 0.88): Surface => ({
+  material: new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 }),
+  repeat: [1, 1],
+});
+
+const slabMat = new THREE.MeshStandardMaterial({ color: "#1a1b1f", roughness: 0.8 });
+
+/** Plane whose UVs are pre-scaled for tiling (so the texture can be shared). */
+const TiledPlane = ({ w, h, surface, ...props }: { w: number; h: number; surface: Surface } & ThreeElements["mesh"]) => {
+  const geo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(w, h);
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * surface.repeat[0], uv.getY(i) * surface.repeat[1]);
+    return g;
+  }, [w, h, surface.repeat]);
+  return <mesh geometry={geo} material={surface.material} receiveShadow {...props} />;
+};
 
 type ShellProps = {
-  floor: THREE.Material;
-  back: THREE.Material;
-  left: THREE.Material;
+  floor: Surface;
+  back: Surface;
+  left: Surface;
   ceiling?: string;
   accent: string;
 };
@@ -68,9 +113,7 @@ const Shell = ({ floor, back, left, ceiling = "#d9d6d0", accent }: ShellProps) =
   return (
     <group>
       {/* Floor + structural slab */}
-      <mesh rotation-x={-Math.PI / 2} material={floor} receiveShadow>
-        <planeGeometry args={[w, d]} />
-      </mesh>
+      <TiledPlane w={w} h={d} surface={floor} rotation-x={-Math.PI / 2} />
       <mesh position={[0, -slab / 2 - 0.001, 0]} material={slabMat}>
         <boxGeometry args={[w + 0.3, slab, d + 0.3]} />
       </mesh>
@@ -82,12 +125,8 @@ const Shell = ({ floor, back, left, ceiling = "#d9d6d0", accent }: ShellProps) =
         <boxGeometry args={[0.01, 0.025, d + 0.3]} />
       </mesh>
       {/* Walls */}
-      <mesh position={[0, h / 2, -d / 2]} material={back} receiveShadow>
-        <planeGeometry args={[w, h]} />
-      </mesh>
-      <mesh position={[-w / 2, h / 2, 0]} rotation-y={Math.PI / 2} material={left} receiveShadow>
-        <planeGeometry args={[d, h]} />
-      </mesh>
+      <TiledPlane w={w} h={h} surface={back} position={[0, h / 2, -d / 2]} />
+      <TiledPlane w={d} h={h} surface={left} position={[-w / 2, h / 2, 0]} rotation-y={Math.PI / 2} />
       {/* Ceiling */}
       <mesh position={[0, h, 0]} rotation-x={Math.PI / 2}>
         <planeGeometry args={[w, d]} />
@@ -107,34 +146,44 @@ const Shell = ({ floor, back, left, ceiling = "#d9d6d0", accent }: ShellProps) =
 const RoomFrame = ({
   index,
   shared,
+  warm,
   children,
 }: {
   index: number;
   shared: MutableRefObject<SceneShared>;
+  warm: boolean;
   children: (registry: ScreenRegistry) => ReactNode;
 }) => {
   const group = useRef<THREE.Group>(null);
   const registry = useRef([]) as ScreenRegistry;
   const last = useRef(-1);
+  const quality = useQuality();
+  const ctx = useMemo(() => ({ index, shared }), [index, shared]);
 
   useFrame(({ clock }) => {
     const g = group.current;
     if (!g) return;
-    const vis = shared.current.visible[index] > 0.001;
+    // Stay hidden until shaders/textures are warmed up — no first-frame hitch
+    const vis = warm && shared.current.visible[index] > 0.001;
     g.visible = vis;
     if (!vis) return;
     const t = clock.getElapsedTime();
-    const interval = shared.current.focus[index] > 0.5 ? 1 / 14 : 1 / 3;
-    if (t - last.current > interval) {
+    const [focusFps, idleFps] = quality.screenFps;
+    const fps = shared.current.focus[index] > 0.5 ? focusFps : idleFps;
+    // Screens far from the camera stay frozen on their last frame (no texture uploads)
+    if (fps > 0 && t - last.current > 1 / fps) {
       last.current = t;
       registry.current.forEach((p) => p.paint(t));
     }
   });
 
   return (
-    <group ref={group} position-y={floorY(index)}>
-      {children(registry)}
-    </group>
+    <RoomContext.Provider value={ctx}>
+      <group ref={group} position-y={floorY(index)} visible={false} name={`room-${index}`}>
+        {children(registry)}
+        {warm && quality.contactShadows && <Shadows />}
+      </group>
+    </RoomContext.Provider>
   );
 };
 
@@ -142,18 +191,20 @@ const Shadows = () => (
   <ContactShadows position={[0, 0.003, 0]} scale={[ROOM.w, ROOM.d]} opacity={0.55} blur={2.2} far={1.6} resolution={512} frames={1} color="#000000" />
 );
 
+type RoomProps = { index: number; shared: MutableRefObject<SceneShared>; warm: boolean };
+
 /* Common desk setup: desk centred at x, back against the wall */
 const DESK_Z = -1.9;
 const DESK_TOP = 0.79;
 
 /* ───────────── 01 · Frontend studio ───────────── */
 
-export const FrontendRoom = ({ index, shared }: { index: number; shared: MutableRefObject<SceneShared> }) => {
+export const FrontendRoom = ({ index, shared, warm }: RoomProps) => {
   const floor = useSurface("parquet", [3, 2.2]);
   const back = useMemo(() => paint("#e8e3db"), []);
   const left = useMemo(() => paint("#ddd6cc"), []);
   return (
-    <RoomFrame index={index} shared={shared}>
+    <RoomFrame index={index} shared={shared} warm={warm}>
       {(reg) => (
         <>
           <Shell floor={floor} back={back} left={left} accent="#a855f7" ceiling="#efebe5" />
@@ -173,9 +224,6 @@ export const FrontendRoom = ({ index, shared }: { index: number; shared: Mutable
           <Prop name="lounge" position={[-2.3, 0, 1.2]} rotation={[0, 0.9, 0]} />
           <Prop name="ceilingLamp" position={[-2.3, ROOM.h - 1.17, 1.2]} />
           <Prop name="clock" position={[-1.6, 2.35, -2.49]} />
-          <pointLight position={[0.4, 2.9, -0.4]} color="#ffe4c7" intensity={9} distance={9} decay={2} />
-          <pointLight position={[-2.3, 1.9, 1.2]} color="#ffd29a" intensity={3} distance={4} decay={2} />
-          <Shadows />
         </>
       )}
     </RoomFrame>
@@ -184,12 +232,12 @@ export const FrontendRoom = ({ index, shared }: { index: number; shared: Mutable
 
 /* ───────────── 02 · API loft ───────────── */
 
-export const ApiRoom = ({ index, shared }: { index: number; shared: MutableRefObject<SceneShared> }) => {
+export const ApiRoom = ({ index, shared, warm }: RoomProps) => {
   const floor = useSurface("concrete", [2.5, 1.8]);
   const back = useSurface("brick", [2.2, 1.1], "#c9b8ac");
   const left = useMemo(() => paint("#3a3d44"), []);
   return (
-    <RoomFrame index={index} shared={shared}>
+    <RoomFrame index={index} shared={shared} warm={warm}>
       {(reg) => (
         <>
           <Shell floor={floor} back={back} left={left} accent="#818cf8" ceiling="#2b2d33" />
@@ -211,9 +259,6 @@ export const ApiRoom = ({ index, shared }: { index: number; shared: MutableRefOb
           <Prop name="books" position={[-2.6, 1.77, -2.36]} />
           <Prop name="plant" position={[-1.5, 1.77, -2.36]} scale={1.2} />
           <Prop name="deskLamp" position={[-0.75, DESK_TOP, DESK_Z - 0.2]} rotation={[0, 0.5, 0]} />
-          <pointLight position={[0.4, 2.9, 0]} color="#dbe4ff" intensity={6} distance={9} decay={2} />
-          <pointLight position={[-0.75, 1.4, DESK_Z + 0.1]} color="#ffd9a8" intensity={1.6} distance={2.5} decay={2} />
-          <Shadows />
         </>
       )}
     </RoomFrame>
@@ -222,7 +267,7 @@ export const ApiRoom = ({ index, shared }: { index: number; shared: MutableRefOb
 
 /* ───────────── 03 · AI lab ───────────── */
 
-export const AiRoom = ({ index, shared }: { index: number; shared: MutableRefObject<SceneShared> }) => {
+export const AiRoom = ({ index, shared, warm }: RoomProps) => {
   const floor = useSurface("tiles", [2.5, 1.8], "#8d86a3");
   const back = useMemo(() => paint("#1b1724", 0.9), []);
   const left = useMemo(() => paint("#221d2c", 0.9), []);
@@ -232,7 +277,7 @@ export const AiRoom = ({ index, shared }: { index: number; shared: MutableRefObj
     return m;
   }, []);
   return (
-    <RoomFrame index={index} shared={shared}>
+    <RoomFrame index={index} shared={shared} warm={warm}>
       {(reg) => (
         <>
           <Shell floor={floor} back={back} left={left} accent="#e879f9" ceiling="#16121d" />
@@ -253,9 +298,6 @@ export const AiRoom = ({ index, shared }: { index: number; shared: MutableRefObj
           <Mug position={[0.75, DESK_TOP, DESK_Z + 0.25]} />
           <GpuTower position={[0.25, 0, DESK_Z + 0.05]} />
           <OfficeChair position={[1.55, 0, -0.9]} rotationY={Math.PI + 0.6} />
-          <pointLight position={[-1.5, 2.8, -0.6]} color="#f5d0fe" intensity={7} distance={7} decay={2} />
-          <pointLight position={[1.5, 2.6, 0.5]} color="#c084fc" intensity={4} distance={7} decay={2} />
-          <Shadows />
         </>
       )}
     </RoomFrame>
@@ -264,12 +306,12 @@ export const AiRoom = ({ index, shared }: { index: number; shared: MutableRefObj
 
 /* ───────────── 04 · Data room ───────────── */
 
-export const DataRoom = ({ index, shared }: { index: number; shared: MutableRefObject<SceneShared> }) => {
+export const DataRoom = ({ index, shared, warm }: RoomProps) => {
   const floor = useSurface("concrete", [2.5, 1.8], "#b7c4c9");
   const back = useMemo(() => paint("#2c3a40"), []);
   const left = useMemo(() => paint("#33434a"), []);
   return (
-    <RoomFrame index={index} shared={shared}>
+    <RoomFrame index={index} shared={shared} warm={warm}>
       {(reg) => (
         <>
           <Shell floor={floor} back={back} left={left} accent="#22d3ee" ceiling="#263136" />
@@ -282,7 +324,7 @@ export const DataRoom = ({ index, shared }: { index: number; shared: MutableRefO
               ))}
             </group>
           ))}
-          <WallScreen kind="dashboard" registry={reg} position={[0.45, 2.05, -2.46]} width={1.7} seed={8} glowColor="#67e8f9" />
+          <WallScreen kind="dashboard" registry={reg} position={[0.45, 2.05, -2.46]} width={1.7} seed={8} />
           <Prop name="desk" position={[0.4, 0, DESK_Z + 0.2]} />
           <Monitor kind="sql" registry={reg} position={[0.05, DESK_TOP, DESK_Z + 0.08]} rotationY={0.14} seed={9} glowColor="#a5f3fc" />
           <Monitor kind="dashboard" registry={reg} position={[0.78, DESK_TOP, DESK_Z + 0.08]} rotationY={-0.14} seed={10} glowColor="#86efac" />
@@ -292,8 +334,6 @@ export const DataRoom = ({ index, shared }: { index: number; shared: MutableRefO
           <OfficeChair position={[0.38, 0, -0.9]} rotationY={Math.PI} />
           <Developer pose="typing" position={[0.38, 0, -0.95]} rotationY={Math.PI} seed={4} lookYaw={0.15} />
           <Prop name="fluorescent" position={[0.4, ROOM.h - 0.002, -0.4]} rotation={[Math.PI, 0, 0]} scale={1.4} />
-          <pointLight position={[0.4, 2.85, -0.4]} color="#e0f7ff" intensity={7} distance={8} decay={2} />
-          <Shadows />
         </>
       )}
     </RoomFrame>
@@ -302,12 +342,12 @@ export const DataRoom = ({ index, shared }: { index: number; shared: MutableRefO
 
 /* ───────────── 05 · Server room / NOC ───────────── */
 
-export const DevOpsRoom = ({ index, shared }: { index: number; shared: MutableRefObject<SceneShared> }) => {
+export const DevOpsRoom = ({ index, shared, warm }: RoomProps) => {
   const floor = useSurface("tiles", [3.5, 2.5], "#9aa3a0");
   const back = useMemo(() => paint("#1d2321"), []);
   const left = useMemo(() => paint("#232a28"), []);
   return (
-    <RoomFrame index={index} shared={shared}>
+    <RoomFrame index={index} shared={shared} warm={warm}>
       {(reg) => (
         <>
           <Shell floor={floor} back={back} left={left} accent="#34d399" ceiling="#1a1f1d" />
@@ -319,7 +359,7 @@ export const DevOpsRoom = ({ index, shared }: { index: number; shared: MutableRe
             <boxGeometry args={[0.4, 0.06, 3.4]} />
             <meshStandardMaterial color="#3d4542" roughness={0.6} metalness={0.7} />
           </mesh>
-          <WallScreen kind="pipeline" registry={reg} position={[1.25, 1.85, -2.46]} width={2.3} seed={11} glowColor="#6ee7b7" />
+          <WallScreen kind="pipeline" registry={reg} position={[1.25, 1.85, -2.46]} width={2.3} seed={11} />
           <Prop name="desk" position={[1.25, 0, -0.95]} />
           <Monitor kind="cluster" registry={reg} position={[0.88, DESK_TOP, -1.05]} rotationY={0.12} seed={12} glowColor="#67e8f9" />
           <Monitor kind="terraform" registry={reg} position={[1.62, DESK_TOP, -1.05]} rotationY={-0.12} seed={13} glowColor="#6ee7b7" />
@@ -332,10 +372,6 @@ export const DevOpsRoom = ({ index, shared }: { index: number; shared: MutableRe
             <Prop key={x} name="fluorescent" position={[x, ROOM.h - 0.002, -0.6]} rotation={[Math.PI, 0, 0]} scale={1.4} />
           ))}
           <Prop name="camera" position={[-3.3, 2.85, 2.1]} rotation={[0, 2.4, 0]} />
-          <pointLight position={[-1.6, 2.8, -0.6]} color="#e8fff5" intensity={9} distance={8} decay={2} />
-          <pointLight position={[1.2, 2.8, -0.2]} color="#e8fff5" intensity={9} distance={8} decay={2} />
-          <pointLight position={[-2.0, 1.2, -0.45]} color="#34d399" intensity={2.5} distance={3.5} decay={2} />
-          <Shadows />
         </>
       )}
     </RoomFrame>

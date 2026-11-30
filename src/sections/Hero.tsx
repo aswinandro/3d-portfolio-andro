@@ -8,8 +8,11 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { counterItems } from "../constants";
 import useMediaQuery from "../hooks/useMediaQuery";
 import type { OfficeState } from "../components/models/hero_models/OfficeScene";
+import { detectTier, type Tier } from "../components/models/hero_models/office/quality";
 
 gsap.registerPlugin(ScrollTrigger);
+// Don't recalculate pins when the mobile address bar shows/hides (avoids jumps)
+ScrollTrigger.config({ ignoreMobileResize: true });
 
 const OfficeScene = lazy(() => import("../components/models/hero_models/OfficeScene"));
 
@@ -76,7 +79,7 @@ const CHAPTERS: Chapter[] = [
 // Scroll choreography (timeline units)
 const LEAD = 0.4;
 const MOVE = 1;
-const HOLD = 0.85;
+const HOLD = 0.7;
 const moveStart = (k: number) => LEAD + k * (MOVE + HOLD); // camera move: chapter k → k+1
 
 const PRIMARY_BTN =
@@ -91,6 +94,8 @@ const Hero = () => {
   const [sceneActive, setSceneActive] = useState(true);
   const [ready, setReady] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [tier] = useState<Tier>(() => detectTier());
+  const [load3D, setLoad3D] = useState(false);
 
   const isMobile = useMediaQuery("(max-width: 767px)");
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
@@ -102,6 +107,27 @@ const Hero = () => {
     io.observe(el);
     return () => io.disconnect();
   }, []);
+
+  // Start the 3D only once the page is interactive and the browser is idle,
+  // so first paint, fonts and scrolling are never blocked.
+  useEffect(() => {
+    if (tier === "off") return;
+    let idle: number | undefined;
+    let timer: number | undefined;
+    const ric = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 200));
+    const start = () => {
+      timer = window.setTimeout(() => {
+        idle = ric(() => setLoad3D(true), { timeout: 2500 }) as unknown as number;
+      }, 300);
+    };
+    if (document.readyState === "complete") start();
+    else window.addEventListener("load", start, { once: true });
+    return () => {
+      window.removeEventListener("load", start);
+      if (timer) clearTimeout(timer);
+      if (idle && window.cancelIdleCallback) window.cancelIdleCallback(idle);
+    };
+  }, [tier]);
 
   const onReady = useCallback(() => setReady(true), []);
   const onProgress = useCallback((p: number) => setProgress(p), []);
@@ -132,9 +158,9 @@ const Hero = () => {
         scrollTrigger: {
           trigger: stageRef.current,
           start: "top top",
-          end: "+=700%",
+          end: "+=560%",
           pin: true,
-          scrub: 1,
+          scrub: 0.8,
           anticipatePin: 1,
           invalidateOnRefresh: true,
           onUpdate: () => setActive(sceneState.current.chapter),
@@ -199,33 +225,53 @@ const Hero = () => {
   return (
     <section id="hero" ref={sectionRef} className="relative isolate bg-[#07070b]">
       <div ref={stageRef} className="relative h-svh w-full overflow-hidden">
-        {/* 3D studio */}
-        <div
+        {/* Poster: shows instantly (and stays on devices without WebGL), then the live 3D cross-fades in */}
+        <picture
           aria-hidden
-          className={`absolute inset-0 -z-10 transition-opacity duration-[1600ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}
+          className={`pointer-events-none absolute inset-0 -z-20 transition-opacity duration-[1400ms] ease-out ${ready ? "opacity-0" : "opacity-100"}`}
         >
-          <Suspense fallback={null}>
-            <OfficeScene
-              state={sceneState}
-              active={sceneActive}
-              isMobile={isMobile}
-              reducedMotion={reducedMotion}
-              onReady={onReady}
-              onProgress={onProgress}
-            />
-          </Suspense>
-        </div>
+          <source media="(max-width: 767px)" srcSet="/images/hero/poster-mobile.webp" />
+          <img
+            src="/images/hero/poster-desktop.webp"
+            alt=""
+            fetchPriority="high"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
+        </picture>
+
+        {/* Live 3D studio */}
+        {load3D && (
+          <div
+            aria-hidden
+            className={`absolute inset-0 -z-10 transition-opacity duration-[1400ms] ease-out ${ready ? "opacity-100" : "opacity-0"}`}
+          >
+            <Suspense fallback={null}>
+              <OfficeScene
+                state={sceneState}
+                active={sceneActive}
+                isMobile={isMobile}
+                reducedMotion={reducedMotion}
+                initialTier={tier === "off" ? "low" : tier}
+                onReady={onReady}
+                onProgress={onProgress}
+              />
+            </Suspense>
+          </div>
+        )}
 
         {/* Loading indicator */}
-        <div
-          aria-hidden
-          className={`pointer-events-none absolute right-5 top-24 z-20 flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717a] transition-opacity duration-700 md:right-10 md:top-auto md:bottom-10 ${ready ? "opacity-0" : "opacity-100"}`}
-        >
-          <span className="relative h-px w-24 overflow-hidden bg-white/10">
-            <span className="absolute inset-y-0 left-0 bg-[#c084fc] transition-[width] duration-300" style={{ width: `${progress}%` }} />
-          </span>
-          Building the studio {Math.round(progress)}%
-        </div>
+        {tier !== "off" && (
+          <div
+            aria-hidden
+            className={`pointer-events-none absolute right-5 top-24 z-20 flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.2em] text-[#71717a] transition-opacity duration-700 md:right-10 md:top-auto md:bottom-10 ${ready ? "opacity-0" : "opacity-100"}`}
+          >
+            <span className="relative h-px w-24 overflow-hidden bg-white/10">
+              <span className="absolute inset-y-0 left-0 bg-[#c084fc] transition-[width] duration-300" style={{ width: `${progress}%` }} />
+            </span>
+            Building the studio {Math.round(progress)}%
+          </div>
+        )}
 
         {/* Readability scrims */}
         <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 hidden w-[62%] bg-gradient-to-r from-[#07070b] via-[#07070b]/75 to-transparent md:block" />
