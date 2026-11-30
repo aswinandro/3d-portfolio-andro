@@ -54,7 +54,7 @@ const buildShots = (): Shot[] => {
   const I = INTRO_SHOT;
   const iy = (v: V3): V3 => [v[0], v[1] + INTRO_Y, v[2]];
   return [
-    s(iy(I.pos), iy(I.target), -0.19, 0.14, 1.5, I.mobileTarget && iy(I.mobileTarget)),
+    s(iy(I.pos), iy(I.target), -0.19, -0.27, 1.35, I.mobileTarget && iy(I.mobileTarget)),
     ...rooms,
     s([-16, MID_Y + 5.5, 35], [0.4, MID_Y + 0.3, 0], -0.17, -0.06, 1.8),
   ];

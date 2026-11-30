@@ -265,6 +265,9 @@ const Hero = () => {
         );
       }
 
+      // Light bottom gradient while the opening shot is up; full strength for chapter text
+      tl.fromTo(".hero-bottom-scrim", { opacity: 0.35 }, { opacity: 1, duration: 0.6 }, moveStart(0));
+
       tl.to(".hero-scroll-cue", { autoAlpha: 0, duration: 0.3 }, 0).to(
         ".hero-intro",
         { autoAlpha: 0, y: -70, duration: 0.7 },
@@ -427,7 +430,7 @@ const Hero = () => {
         />
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[52%] bg-gradient-to-t from-[#07070b] via-[#07070b]/80 to-transparent md:h-28"
+          className="hero-bottom-scrim pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[52%] bg-gradient-to-t from-[#07070b] via-[#07070b]/80 to-transparent md:h-28"
         />
         <div
           aria-hidden

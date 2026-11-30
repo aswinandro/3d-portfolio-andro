@@ -471,8 +471,8 @@ export const CityWindow = ({ position, rotationY = 0, width = 2.2, height = 1.6,
     sky.addColorStop(1, "#2a1a4a");
     g.fillStyle = sky;
     g.fillRect(0, 0, W2, H2);
-    const layer = (minH: number, maxH: number, shade: number, win: number, blur: number, alpha: number) => {
-      g.filter = blur ? `blur(${blur}px)` : "none";
+    // (No canvas filters: GPU-accelerated 2D blur can crash some GPU processes.)
+    const layer = (minH: number, maxH: number, shade: number, win: number, alpha: number) => {
       let x = -20;
       while (x < W2) {
         const w = 60 + Math.random() * 140;
@@ -490,10 +490,9 @@ export const CityWindow = ({ position, rotationY = 0, width = 2.2, height = 1.6,
         x += w + 3;
       }
       g.globalAlpha = 1;
-      g.filter = "none";
     };
-    layer(380, 820, 13, 3, 2.2, 0.55); // far
-    layer(240, 620, 9, 4, 1, 0.85); // near
+    layer(380, 820, 13, 2, 0.45); // far: small, dim windows
+    layer(240, 620, 9, 4, 0.85); // near
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;

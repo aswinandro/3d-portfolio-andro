@@ -74,7 +74,7 @@ export const ROOM_LIGHTS: RoomLight[][] = [
   // Opening night desk (index 5): cool monitor glow, warm lamp, city rim light
   [
     { position: [0.35, 0.95, -1.75], color: "#a5b4fc", intensity: 1.5, distance: 2.4 },
-    { position: [1.3, 1.3, -1.75], color: "#ffc58a", intensity: 2.4, distance: 2.4 },
+    { position: [1.05, 1.15, -1.45], color: "#ffc58a", intensity: 1.3, distance: 2.2 },
     { position: [0.4, 2.2, -2.1], color: "#7c6cf5", intensity: 3.5, distance: 4.5 },
   ],
 ];
