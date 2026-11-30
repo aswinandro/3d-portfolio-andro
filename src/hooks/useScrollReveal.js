@@ -31,7 +31,7 @@ const useScrollReveal = (options = {}) => {
 
     const targets = children ? el.children : el;
 
-    gsap.fromTo(targets, from, {
+    const tween = gsap.fromTo(targets, from, {
       ...to,
       scrollTrigger: {
         trigger: el,
@@ -39,7 +39,11 @@ const useScrollReveal = (options = {}) => {
       },
     });
 
-    return () => ScrollTrigger.getAll().forEach((t) => t.kill());
+    // Only clean up this hook's own trigger — never other components' ScrollTriggers
+    return () => {
+      tween.scrollTrigger?.kill();
+      tween.kill();
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

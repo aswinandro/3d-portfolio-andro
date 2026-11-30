@@ -10,4 +10,8 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  optimizeDeps: {
+    // Pre-bundle the lazily imported hero scene deps so Vite doesn't re-optimize mid-session
+    include: ["three", "@react-three/fiber"],
+  },
 });

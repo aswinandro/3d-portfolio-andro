@@ -16,7 +16,7 @@ export function useCountUp(end: number, duration: number = 2000, startOnView: bo
 
           const animate = (now: number) => {
             const elapsed = now - startTime;
-            const progress = Math.min(elapsed / duration, 1);
+            const progress = Math.min(Math.max(elapsed / duration, 0), 1);
             const eased = 1 - Math.pow(1 - progress, 3);
             setCount(Math.round(eased * end));
             if (progress < 1) requestAnimationFrame(animate);
